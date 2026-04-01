@@ -1,0 +1,82 @@
+services:
+  # MongoDB Database
+  mongodb:
+    image: mongo:7.0
+    container_name: mongodb
+    environment:
+      MONGO_INITDB_ROOT_USERNAME: admin
+      MONGO_INITDB_ROOT_PASSWORD: password
+    ports:
+      - "27017:27017"
+    volumes:
+      - mongodb_data:/data/db
+    networks:
+      - microservices-network
+    healthcheck:
+      test: echo 'db.runCommand("ping").ok' | mongosh localhost:27017/test --quiet
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # GET Users Microservice
+  get-users:
+    build:
+      context: ./get-users
+      dockerfile: Dockerfile
+    container_name: get-users-service
+    environment:
+      MongoDB_URI: mongodb://admin:password@mongodb:27017/users?authSource=admin
+      NODE_ENV: production
+      JWT_SECRET: your_super_secret_jwt_key_change_this_in_production
+      JWT_EXPIRY: 24h
+    ports:
+      - "3000:3000"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+  # SET Users Microservice
+  set-users:
+    build:
+      context: ./set-users
+      dockerfile: Dockerfile
+    container_name: set-users-service
+    environment:
+      MongoDB_URI: mongodb://admin:password@mongodb:27017/users?authSource=admin
+      NODE_ENV: production
+      JWT_SECRET: your_super_secret_jwt_key_change_this_in_production
+      JWT_EXPIRY: 24h
+    ports:
+      - "5000:5000"
+    depends_on:
+      mongodb:
+        condition: service_healthy
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+  # Nginx Reverse Proxy
+  nginx:
+    image: nginx:alpine
+    container_name: nginx-proxy
+    ports:
+      - "80:80"
+    volumes:
+      - ./nginx.conf:/etc/nginx/nginx.conf:ro
+    depends_on:
+      - get-users
+      - set-users
+    networks:
+      - microservices-network
+    restart: unless-stopped
+
+volumes:
+  mongodb_data:
+    driver: local
+
+networks:
+  microservices-network:
+    driver: bridge
